@@ -8,7 +8,8 @@ import type { Profile, Problem, RecordRow, Tbl } from './lib'
 
 // ===== Login =====
 
-type Role = 'admin' | 'engineer'
+type Role = 'admin' | 'engineer' | 'supervisor'
+const ROLE_LABEL: Record<Role, string> = { engineer: 'Engineer', supervisor: 'Supervisor', admin: 'Manager' }
 // Edge Function URL names, exactly as shown in Supabase > Edge Functions (the last part of each function's URL)
 const FN_MANAGER_SIGNUP = 'rapid-function'
 const FN_CREATE_ENGINEER = 'engineer'
@@ -23,8 +24,8 @@ export function Login({ recovery, onDone }: { recovery: boolean; onDone: () => v
     const { data, error } = await supabase.auth.signInWithPassword({ email: f.email.trim(), password: f.pw })
     if (error) return toast(error.message, 'err')
     const { data: p } = await supabase.from('profiles').select('role, is_active').eq('id', data.user.id).single()
-    const actual: Role = p?.role === 'admin' ? 'admin' : 'engineer'
-    if (actual !== role) { await supabase.auth.signOut(); return toast(`This is a ${actual === 'admin' ? 'Manager' : 'Engineer'} account. Select "${actual === 'admin' ? 'Manager' : 'Engineer'}" above and sign in again.`, 'err') }
+    const actual: Role = p?.role === 'admin' ? 'admin' : p?.role === 'supervisor' ? 'supervisor' : 'engineer'
+    if (actual !== role) { await supabase.auth.signOut(); return toast(`This is a ${ROLE_LABEL[actual]} account. Select "${ROLE_LABEL[actual]}" above and sign in again.`, 'err') }
   }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true)
@@ -60,9 +61,9 @@ export function Login({ recovery, onDone }: { recovery: boolean; onDone: () => v
         <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-panel sm:p-7">
           <div className="text-center lg:hidden"><div className="flex justify-center"><Logo size={44} /></div><h1 className="mt-2 font-semibold text-brand-900">GETEK Rectifier Testing</h1></div>
           {recovery ? <><h2 className="text-lg font-semibold">Set a new password</h2>{field('pw', 'New password', 'password')}</> : <>
-            <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">{([['engineer', 'Engineer', Wrench], ['admin', 'Manager', UserCog]] as const).map(([r, l, I]) =>
-              <button type="button" key={r} onClick={() => { setRole(r); if (r === 'engineer') setSignup(false) }} className={`flex items-center justify-center gap-2 rounded py-2 text-sm font-medium transition-colors ${role === r ? 'bg-white text-brand-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}><I size={15} />{l}</button>)}</div>
-            <h2 className="pt-1 text-lg font-semibold text-slate-900">{signup ? 'Create manager account' : `${role === 'admin' ? 'Manager' : 'Engineer'} sign in`}</h2>
+            <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">{([['engineer', 'Engineer', Wrench], ['supervisor', 'Supervisor', ShieldCheck], ['admin', 'Manager', UserCog]] as const).map(([r, l, I]) =>
+              <button type="button" key={r} onClick={() => { setRole(r); if (r !== 'admin') setSignup(false) }} className={`flex items-center justify-center gap-2 rounded py-2 text-sm font-medium transition-colors ${role === r ? 'bg-white text-brand-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}><I size={15} />{l}</button>)}</div>
+            <h2 className="pt-1 text-lg font-semibold text-slate-900">{signup ? 'Create manager account' : `${ROLE_LABEL[role]} sign in`}</h2>
             {signup && field('name', 'Full name')}{field('email', 'Email', 'email')}{field('pw', 'Password', 'password')}
             </>}
           <Btn className="w-full" disabled={busy}>{recovery ? 'Save new password' : signup ? 'Create account' : 'Sign in'}</Btn>
@@ -80,6 +81,8 @@ export function Login({ recovery, onDone }: { recovery: boolean; onDone: () => v
 
 export function EngineerDashboard() {
   const { profile } = useAuth()
+  const [pending, setPending] = useState(0)
+  useEffect(() => { if (profile.role === 'supervisor') supabase.from('rectifier_records').select('id', { count: 'exact', head: true }).eq('submission_status', 'submitted').eq('verification_status', 'not_verified').neq('engineer_id', profile.id).then(({ count }) => setPending(count ?? 0)) }, [profile])
   const [rows, setRows] = useState<RecordRow[] | null>(null)
   const load = useCallback(async () => {
     const [m0] = monthRange(today())
@@ -101,6 +104,7 @@ export function EngineerDashboard() {
   return (
     <div className="space-y-5">
       <Hero title={`Hello, ${profile.full_name}`} sub={`This month: ${monthQty} units tested`} right={<Link to="/report/new"><Btn kind="amber" className="!px-4 !py-2.5 text-base shadow-lg">+ Add New Testing Report</Btn></Link>} />
+      {profile.role === 'supervisor' && <Link to="/verify" className="flex items-center justify-between rounded-md border border-brand-500/30 bg-brand-50 px-4 py-3 text-sm font-medium text-brand-900 hover:bg-brand-100"><span>{pending ? `${pending} report${pending === 1 ? '' : 's'} waiting for your verification` : 'No reports waiting for verification'}</span><span className="text-brand-600">Open Verify Reports</span></Link>}
       {t.some(r => !testMinutes(r)) && <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">Some of today's reports have no testing start and end time, so they are not counted in your testing time or 8-hour shift. Open My Records, edit the report and add the start and end date and time.</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Rectifiers tested today" value={t.length} />
@@ -132,7 +136,7 @@ export function AdminDashboard() {
   const [engs, setEngs] = useState<Profile[]>([]); const [rows, setRows] = useState<RecordRow[] | null>(null); const [open, setOpen] = useState(0); const [day, setDay] = useState(today()); const [fo, setFo] = useState<any[]>([])
   const load = useCallback(async () => {
     const [p, r, o, a] = await Promise.all([
-      supabase.from('profiles').select('*').eq('role', 'engineer').order('full_name'),
+      supabase.from('profiles').select('*').in('role', ['engineer', 'supervisor']).order('full_name'),
       supabase.from('rectifier_records').select(RECORD_SELECT).gte('testing_date', addDays(today(), -13)),
       supabase.from('technical_problems').select('id', { count: 'exact', head: true }).neq('problem_status', 'resolved'),
       supabase.from('rectifier_records').select('fo_number, ordered_quantity, quantity, no_load_status, short_circuit_status, load_test_status, functional_status, profiles:engineer_id(full_name)').eq('submission_status', 'submitted').limit(5000)])
@@ -208,7 +212,7 @@ export function EngineerDetail() {
 
 // ===== Engineers =====
 
-const empty = { full_name: '', employee_id: '', email: '', password: '', department: 'Testing' }
+const empty = { full_name: '', employee_id: '', email: '', password: '', department: 'Testing', role: 'engineer' }
 export function Engineers() {
   const [rows, setRows] = useState<Profile[] | null>(null); const [add, setAdd] = useState(false); const [edit, setEdit] = useState<Profile | null>(null)
   const [f, setF] = useState(empty); const [busy, setBusy] = useState(false); const [q, setQ] = useState('')
@@ -236,13 +240,13 @@ export function Engineers() {
   const shown = (rows ?? []).filter(p => (p.full_name + p.email + (p.employee_id ?? '')).toLowerCase().includes(q.toLowerCase()))
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Engineers</h1><div className="flex gap-2"><input className="inp !w-56" placeholder="Search name, email, ID" value={q} onChange={e => setQ(e.target.value)} /><Btn onClick={() => setAdd(true)}>+ Add engineer</Btn></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Engineers</h1><div className="flex gap-2"><input className="inp !w-56" placeholder="Search name, email, ID" value={q} onChange={e => setQ(e.target.value)} /><Btn onClick={() => setAdd(true)}>+ Add engineer / supervisor</Btn></div></div>
       <Card className="!p-0">{!rows ? <Spinner /> : <Table head={['Name', 'Employee ID', 'Email', 'Department', 'Role', 'Status', 'Actions']} empty={!shown.length}>
-        {shown.map(p => <tr key={p.id}><td className="td">{p.role === 'engineer' ? <Link className="text-brand-600 hover:underline" to={`/engineers/${p.id}`}>{p.full_name}</Link> : p.full_name}</td><td className="td">{p.employee_id}</td><td className="td">{p.email}</td><td className="td">{p.department}</td><td className="td">{p.role === 'admin' ? 'Manager' : 'Engineer'}</td>
+        {shown.map(p => <tr key={p.id}><td className="td">{p.role !== 'admin' ? <Link className="text-brand-600 hover:underline" to={`/engineers/${p.id}`}>{p.full_name}</Link> : p.full_name}</td><td className="td">{p.employee_id}</td><td className="td">{p.email}</td><td className="td">{p.department}</td><td className="td">{ROLE_LABEL[p.role as Role]}</td>
           <td className="td"><Badge v={p.is_active ? 'Completed' : 'Failed'} /> {p.is_active ? 'Active' : 'Inactive'}</td>
-          <td className="td space-x-3">{p.role === 'engineer' && <><button className="text-brand-600 hover:underline" onClick={() => setEdit(p)}>Edit</button><button className="text-brand-600 hover:underline" onClick={() => reset(p)}>Reset password</button><button className="text-brand-600 hover:underline" onClick={() => toggle(p)}>{p.is_active ? 'Deactivate' : 'Reactivate'}</button></>}</td></tr>)}</Table>}</Card>
-      {add && <Modal title="Add testing engineer" onClose={() => setAdd(false)}><div className="space-y-3">{k('full_name', 'Full name')}{k('employee_id', 'Employee ID')}{k('email', 'Email (used to log in)', 'email')}{k('password', 'Password (8+ characters)', 'password')}{k('department', 'Department')}
-        <Btn disabled={busy} onClick={async () => { if (await call({ action: 'create', ...f }, 'Engineer account created')) { setAdd(false); setF(empty); load() } }}>Create account</Btn></div></Modal>}
+          <td className="td space-x-3">{p.role !== 'admin' && <><button className="text-brand-600 hover:underline" onClick={() => setEdit(p)}>Edit</button><button className="text-brand-600 hover:underline" onClick={() => reset(p)}>Reset password</button><button className="text-brand-600 hover:underline" onClick={() => toggle(p)}>{p.is_active ? 'Deactivate' : 'Reactivate'}</button></>}</td></tr>)}</Table>}</Card>
+      {add && <Modal title="Add team member" onClose={() => setAdd(false)}><div className="space-y-3"><div><label className="lbl">Role</label><select className="inp" value={f.role} onChange={e => setF({ ...f, role: e.target.value })}><option value="engineer">Testing engineer</option><option value="supervisor">Supervisor (verifies reports)</option></select></div>{k('full_name', 'Full name')}{k('employee_id', 'Employee ID')}{k('email', 'Email (used to log in)', 'email')}{k('password', 'Password (8+ characters)', 'password')}{k('department', 'Department')}
+        <Btn disabled={busy} onClick={async () => { if (await call({ action: 'create', ...f }, f.role === 'supervisor' ? 'Supervisor account created' : 'Engineer account created')) { setAdd(false); setF(empty); load() } }}>Create account</Btn></div></Modal>}
       {edit && <Modal title={`Edit ${edit.email}`} onClose={() => setEdit(null)}><div className="space-y-3">
         <div><label className="lbl">Full name</label><input className="inp" value={edit.full_name} onChange={e => setEdit({ ...edit, full_name: e.target.value })} /></div>
         <div><label className="lbl">Employee ID</label><input className="inp" value={edit.employee_id ?? ''} onChange={e => setEdit({ ...edit, employee_id: e.target.value })} /></div>
@@ -359,20 +363,23 @@ export function ReportForm() {
 // ===== Records =====
 
 const PAGE = 20
-export function Records({ fixedEngineer }: { fixedEngineer?: string }) {
-  const { profile } = useAuth(); const admin = profile.role === 'admin'
-  const [f, setF] = useState<any>({ from: '', to: '', engineer: fixedEngineer ?? '', fo: '', series: '', pstatus: '' })
+export function Records({ fixedEngineer, mode }: { fixedEngineer?: string; mode?: 'verify' }) {
+  const { profile } = useAuth(); const admin = profile.role === 'admin'; const vm = mode === 'verify'
+  const [f, setF] = useState<any>({ from: '', to: '', engineer: fixedEngineer ?? '', fo: '', series: '', pstatus: '', vstatus: vm ? 'not_verified' : '' })
   const [sort, setSort] = useState('testing_date:desc'); const [page, setPage] = useState(0); const [rows, setRows] = useState<RecordRow[] | null>(null); const [count, setCount] = useState(0)
   const [engs, setEngs] = useState<{ id: string; full_name: string }[]>([])
   const [open, setOpen] = useState<RecordRow | null>(null)
   const set = (k: string, v: string) => { setF((s: any) => ({ ...s, [k]: v })); setPage(0) }
 
   useEffect(() => {
-    if (admin) supabase.from('profiles').select('id, full_name').eq('role', 'engineer').order('full_name').then(({ data }) => setEngs(data ?? []))
-  }, [admin])
+    if (admin || vm) supabase.from('profiles').select('id, full_name').in('role', ['engineer', 'supervisor']).order('full_name').then(({ data }) => setEngs((data ?? []).filter(e => e.id !== profile.id)))
+  }, [admin, vm])
 
   const load = useCallback(async () => {
-    let q = supabase.from('rectifier_records').select(`*, profiles:engineer_id(full_name), technical_problems${f.pstatus ? '!inner' : ''}(*)`, { count: 'exact' })
+    let q = supabase.from('rectifier_records').select(`*, profiles:engineer_id(full_name, role), technical_problems${f.pstatus ? '!inner' : ''}(*)`, { count: 'exact' })
+    if (!admin && !vm) q = q.eq('engineer_id', profile.id)
+    if (vm) q = q.neq('engineer_id', profile.id).eq('submission_status', 'submitted')
+    if (f.vstatus) q = q.eq('verification_status', f.vstatus)
     if (f.from) q = q.gte('testing_date', f.from); if (f.to) q = q.lte('testing_date', f.to)
     if (f.engineer) q = q.eq('engineer_id', f.engineer)
     if (f.fo) q = q.ilike('fo_number', `%${f.fo}%`); if (f.series) q = q.ilike('series_number', `%${f.series}%`)
@@ -389,27 +396,33 @@ export function Records({ fixedEngineer }: { fixedEngineer?: string }) {
     const { error } = await supabase.from('rectifier_records').delete().eq('id', r.id)
     error ? toast(error.message, 'err') : (toast('Record deleted'), load())
   }
+  const verify = async (r: RecordRow, v: boolean) => {
+    const { error } = await supabase.from('rectifier_records').update({ verification_status: v ? 'verified' : 'not_verified' }).eq('id', r.id)
+    error ? toast(error.message, 'err') : (toast(v ? 'Report verified' : 'Verification removed'), load())
+  }
   const pages = Math.max(1, Math.ceil(count / PAGE))
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{admin ? 'Testing records' : 'My records'}</h1>
+      <h1 className="text-xl font-semibold">{vm ? 'Verify reports' : admin ? 'Testing records' : 'My records'}</h1>
       <Card><div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
         <div><label className="lbl">From</label><input type="date" className="inp" value={f.from} onChange={e => set('from', e.target.value)} /></div>
         <div><label className="lbl">To</label><input type="date" className="inp" value={f.to} onChange={e => set('to', e.target.value)} /></div>
-        {admin && !fixedEngineer && <div><label className="lbl">Engineer</label><select className="inp" value={f.engineer} onChange={e => set('engineer', e.target.value)}><option value="">All</option>{engs.map(e => <option key={e.id} value={e.id}>{e.full_name}</option>)}</select></div>}
+        {(admin || vm) && <div><label className="lbl">Verification</label><select className="inp" value={f.vstatus} onChange={e => set('vstatus', e.target.value)}><option value="">All</option><option value="not_verified">Not verified</option><option value="verified">Verified</option></select></div>}
+        {(admin || vm) && !fixedEngineer && <div><label className="lbl">Engineer</label><select className="inp" value={f.engineer} onChange={e => set('engineer', e.target.value)}><option value="">All</option>{engs.map(e => <option key={e.id} value={e.id}>{e.full_name}</option>)}</select></div>}
         <div><label className="lbl">FO number</label><input className="inp" value={f.fo} onChange={e => set('fo', e.target.value)} /></div>
         <div><label className="lbl">Series number</label><input className="inp" value={f.series} onChange={e => set('series', e.target.value)} /></div>
         <div><label className="lbl">Problem status</label><select className="inp" value={f.pstatus} onChange={e => set('pstatus', e.target.value)}><option value="">All</option><option value="open">Open</option><option value="under_investigation">Under investigation</option><option value="resolved">Resolved</option></select></div><div><label className="lbl">Sort by</label><select className="inp" value={sort} onChange={e => { setSort(e.target.value); setPage(0) }}>{[['testing_date:desc', 'Date, newest'], ['testing_date:asc', 'Date, oldest'], ['fo_number:asc', 'FO number'], ['series_number:asc', 'Series number'], ['rectifier_rating:asc', 'Rating'], ['quantity:desc', 'Quantity, high to low']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div></div></Card>
       <Card className="!p-0">{!rows ? <Spinner /> :
-        <Table head={['Date', 'Engineer', 'FO', 'Series', 'Rating', 'Qty', 'No load', 'Short circuit', 'Load', 'Functional', 'Test time', 'Problem', 'Final status', 'Actions']} empty={!rows.length}>
+        <Table head={['Date', 'Engineer', 'FO', 'Series', 'Rating', 'Qty', 'No load', 'Short circuit', 'Load', 'Functional', 'Test time', 'Problem', 'Final status', 'Verification', 'Actions']} empty={!rows.length}>
           {rows.map(r => <tr key={r.id}><td className="td">{r.testing_date}</td><td className="td">{r.profiles?.full_name}</td><td className="td">{r.fo_number}</td><td className="td">{r.series_number}</td><td className="td">{r.rectifier_rating}</td><td className="td">{r.quantity}</td>
             <td className="td"><Badge v={r.no_load_status} /></td><td className="td"><Badge v={r.short_circuit_status} /></td><td className="td"><Badge v={r.load_test_status} /></td><td className="td"><Badge v={r.functional_status} /></td><td className="td">{fmtDur(testMinutes(r))}</td>
             <td className="td">{r.technical_problems?.length ? <Badge v="open" /> : 'No'}</td><td className="td"><Badge v={r.submission_status === 'draft' ? 'draft' : finalStatus(r)} /></td>
-            <td className="td space-x-3"><button className="text-brand-600 hover:underline" onClick={() => setOpen(r)}>View</button><Link className="text-brand-600 hover:underline" to={`/report/${r.id}`}>Edit</Link>{admin && <button className="text-red-600 hover:underline" onClick={() => del(r)}>Delete</button>}</td></tr>)}</Table>}
+            <td className="td">{r.submission_status === 'draft' ? '-' : <><Badge v={r.verification_status} />{r.verification_status === 'verified' && <div className="mt-0.5 text-xs text-slate-500">by {r.verified_by_name}</div>}</>}</td>
+            <td className="td space-x-3"><button className="text-brand-600 hover:underline" onClick={() => setOpen(r)}>View</button>{(vm || (admin && r.profiles?.role === 'supervisor')) && r.submission_status === 'submitted' && (r.verification_status === 'verified' ? <button className="text-amber-700 hover:underline" onClick={() => verify(r, false)}>Mark not verified</button> : <button className="font-semibold text-emerald-700 hover:underline" onClick={() => verify(r, true)}>Verify</button>)}{!vm && <Link className="text-brand-600 hover:underline" to={`/report/${r.id}`}>Edit</Link>}{admin && <button className="text-red-600 hover:underline" onClick={() => del(r)}>Delete</button>}</td></tr>)}</Table>}
         <div className="flex items-center justify-between border-t p-3 text-sm"><span>{count} records</span><div className="flex items-center gap-2">
           <Btn kind="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Btn><span>Page {page + 1} of {pages}</span><Btn kind="ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Btn></div></div></Card>
       {open && <Modal title={`FO ${open.fo_number} / ${open.series_number}`} onClose={() => setOpen(null)}>
-        <dl className="grid grid-cols-2 gap-3 text-sm">{[['Date', open.testing_date], ['Engineer', open.profiles?.full_name], ['Rating', open.rectifier_rating], ['Quantity', open.quantity], ['Testing started', fmtDT(open.test_start_at)], ['Testing ended', fmtDT(open.test_end_at)], ['Total test time', fmtDur(testMinutes(open))], ['Verified by', open.verified_by || '-'], ['Saved as', open.submission_status], ['Remarks', open.remarks || 'None'], ['Last updated', new Date(open.updated_at).toLocaleString()]].map(([k, v]) => <div key={String(k)}><dt className="text-xs text-slate-500">{k}</dt><dd>{v}</dd></div>)}</dl>
+        <dl className="grid grid-cols-2 gap-3 text-sm">{[['Date', open.testing_date], ['Engineer', open.profiles?.full_name], ['Rating', open.rectifier_rating], ['Quantity', open.quantity], ['Testing started', fmtDT(open.test_start_at)], ['Testing ended', fmtDT(open.test_end_at)], ['Total test time', fmtDur(testMinutes(open))], ['Verified by (typed name)', open.verified_by || '-'], ['Verification', open.verification_status === 'verified' ? `Verified by ${open.verified_by_name} on ${fmtDT(open.verified_at)}` : 'Not verified'], ['Saved as', open.submission_status], ['Remarks', open.remarks || 'None'], ['Last updated', new Date(open.updated_at).toLocaleString()]].map(([k, v]) => <div key={String(k)}><dt className="text-xs text-slate-500">{k}</dt><dd>{v}</dd></div>)}</dl>
         <h4 className="mb-2 mt-4 text-sm font-semibold">Testing stages</h4>
         <Table head={['Stage', 'Status']}>{STAGES.map(st => <tr key={st.key}><td className="td">{st.label}</td><td className="td"><Badge v={open[`${st.key}_status`]} /></td></tr>)}</Table>
         <h4 className="mb-2 mt-4 text-sm font-semibold">Problems ({open.technical_problems?.length ?? 0})</h4>
@@ -468,7 +481,7 @@ const TYPES = [['daily_one', 'Individual engineer daily report'], ['daily_all', 
 export function Reports() {
   const [type, setType] = useState('daily_all'); const [date, setDate] = useState(today()); const [eng, setEng] = useState('')
   const [engs, setEngs] = useState<{ id: string; full_name: string }[]>([]); const [tbl, setTbl] = useState<Tbl | null>(null); const [busy, setBusy] = useState(false)
-  useEffect(() => { supabase.from('profiles').select('id, full_name').eq('role', 'engineer').order('full_name').then(({ data }) => setEngs(data ?? [])) }, [])
+  useEffect(() => { supabase.from('profiles').select('id, full_name').in('role', ['engineer', 'supervisor']).order('full_name').then(({ data }) => setEngs(data ?? [])) }, [])
 
   const build = async () => {
     if (type === 'daily_one' && !eng) return toast('Choose an engineer', 'err')
