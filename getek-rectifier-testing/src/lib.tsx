@@ -9,13 +9,14 @@ import autoTable from 'jspdf-autotable'
 export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 export type TestStatus = 'not_started' | 'in_progress' | 'completed' | 'failed'
-export interface Profile { id: string; full_name: string; employee_id: string | null; email: string; role: 'admin' | 'engineer'; department: string | null; is_active: boolean; created_at: string }
+export interface Profile { id: string; full_name: string; employee_id: string | null; email: string; role: 'admin' | 'engineer' | 'supervisor'; department: string | null; is_active: boolean; created_at: string }
 export interface Problem { id: string; record_id: string; reported_by: string; category: string; other_category?: string | null; description: string; severity: 'low' | 'medium' | 'high' | 'critical'; image_url: string | null; problem_status: 'open' | 'under_investigation' | 'resolved'; assigned_to: string | null; resolution_remarks: string | null; resolved_at: string | null; created_at: string }
 export interface RecordRow {
   id: string; engineer_id: string; testing_date: string; fo_number: string; series_number: string; rectifier_rating: string; quantity: number; ordered_quantity: number | null
   no_load_status: TestStatus; short_circuit_status: TestStatus; load_test_status: TestStatus; remarks: string | null
   submission_status: 'draft' | 'submitted'; created_at: string; updated_at: string
   functional_status: TestStatus
+  verification_status: 'verified' | 'not_verified'; verified_by_name: string | null; verified_at: string | null
   profiles?: { full_name: string } | null; technical_problems?: Problem[]
   test_start_at: string | null; test_end_at: string | null; verified_by: string | null
   [key: string]: any
@@ -158,7 +159,7 @@ export const Btn = ({ kind = 'primary', className = '', ...p }: React.ButtonHTML
   return <button {...p} className={`inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${k} ${className}`} />
 }
 const tones: Record<string, string> = {
-  completed: 'bg-emerald-100 text-emerald-800', resolved: 'bg-emerald-100 text-emerald-800', failed: 'bg-red-100 text-red-800', critical: 'bg-red-100 text-red-800', high: 'bg-red-100 text-red-800',
+  completed: 'bg-emerald-100 text-emerald-800', verified: 'bg-emerald-100 text-emerald-800', not_verified: 'bg-amber-100 text-amber-800', resolved: 'bg-emerald-100 text-emerald-800', failed: 'bg-red-100 text-red-800', critical: 'bg-red-100 text-red-800', high: 'bg-red-100 text-red-800',
   medium: 'bg-orange-100 text-orange-800', in_progress: 'bg-amber-100 text-amber-800', under_investigation: 'bg-orange-100 text-orange-800', open: 'bg-red-100 text-red-800',
   low: 'bg-slate-100 text-slate-700', not_started: 'bg-slate-100 text-slate-600', pending: 'bg-slate-100 text-slate-600', draft: 'bg-slate-200 text-slate-700', submitted: 'bg-brand-100 text-brand-700' }
 export const Badge = ({ v }: { v: string }) => <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${tones[v.toLowerCase().replace(/ /g, '_')] ?? 'bg-slate-100 text-slate-700'}`}>{v.replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase())}</span>
