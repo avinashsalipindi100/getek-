@@ -1,6 +1,6 @@
 import { useEffect, useState, ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
-import { AlertTriangle, BarChart3, ClipboardList, LayoutDashboard, LogOut, Menu, Settings as Cog, Users, PlusCircle } from 'lucide-react'
+import { AlertTriangle, BarChart3, ClipboardList, LayoutDashboard, LogOut, Menu, ShieldCheck, Settings as Cog, Users, PlusCircle } from 'lucide-react'
 import { supabase, Logo, Spinner, ToastHost, AuthCtx, useAuth } from './lib'
 import type { Profile } from './lib'
 import { Login, EngineerDashboard, AdminDashboard, ReportForm, Records, Problems, Reports, Engineers, EngineerDetail, Settings } from './pages'
@@ -9,9 +9,10 @@ import { Login, EngineerDashboard, AdminDashboard, ReportForm, Records, Problems
 function Shell({ profile, children }: { profile: Profile; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const nav = useNavigate()
-  const admin = profile.role === 'admin'
+  const admin = profile.role === 'admin', sup = profile.role === 'supervisor'
   const links = admin
     ? [['/', 'Dashboard', LayoutDashboard], ['/records', 'Testing Records', ClipboardList], ['/problems', 'Problems', AlertTriangle], ['/reports', 'Reports', BarChart3], ['/engineers', 'Engineers', Users], ['/settings', 'Settings', Cog]]
+    : sup ? [['/', 'Dashboard', LayoutDashboard], ['/verify', 'Verify Reports', ShieldCheck], ['/report/new', 'New Report', PlusCircle], ['/records', 'My Records', ClipboardList]]
     : [['/', 'Dashboard', LayoutDashboard], ['/report/new', 'New Report', PlusCircle], ['/records', 'My Records', ClipboardList], ['/problems', 'My Problems', AlertTriangle]]
   return (
     <div className="min-h-screen lg:flex">
@@ -22,7 +23,7 @@ function Shell({ profile, children }: { profile: Profile; children: ReactNode })
           <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}
             className={({ isActive }) => `flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors ${isActive ? 'bg-white/10 font-semibold text-white shadow-[inset_3px_0_0_#f2a900]' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}><Icon size={17} />{text}</NavLink>)}</nav>
         <div className="absolute bottom-0 w-full border-t border-white/10 p-4 text-xs">
-          <div className="mb-3 flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-500 font-bold text-slate-900">{(profile.full_name || "?")[0].toUpperCase()}</span><div className="min-w-0 truncate">{profile.full_name}<div className="text-slate-400">{admin ? 'Testing Manager' : 'Testing Engineer'}</div></div></div>
+          <div className="mb-3 flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-500 font-bold text-slate-900">{(profile.full_name || "?")[0].toUpperCase()}</span><div className="min-w-0 truncate">{profile.full_name}<div className="text-slate-400">{admin ? 'Testing Manager' : sup ? 'Supervisor' : 'Testing Engineer'}</div></div></div>
           <button onClick={async () => { await supabase.auth.signOut(); nav('/') }} className="flex items-center gap-2 text-slate-300 hover:text-white"><LogOut size={14} />Sign out</button></div>
       </aside></>
       <div className="min-w-0 flex-1">
@@ -62,6 +63,7 @@ export default function App() {
           <Route path="/report/new" element={<ReportForm />} />
           <Route path="/report/:id" element={<ReportForm />} />
           <Route path="/records" element={<Records />} />
+          {profile!.role === 'supervisor' && <Route path="/verify" element={<Records mode="verify" />} />}
           <Route path="/problems" element={<Problems />} />
           {admin && <Route path="/reports" element={<Reports />} />}
           {admin && <Route path="/engineers" element={<Engineers />} />}
